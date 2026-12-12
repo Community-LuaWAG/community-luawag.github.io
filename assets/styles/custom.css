@@ -28,6 +28,94 @@
   --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 }
 
+/* Code blocks: keep the docs surface black/blue instead of Chroma's warm theme. */
+.highlight {
+  overflow: hidden;
+  border: 1px solid var(--gray-200);
+  border-radius: 6px;
+  background: #0f1828;
+}
+
+.highlight pre {
+  margin: 0;
+  background: #0f1828 !important;
+  color: #edf4ff;
+}
+
+.highlight code {
+  background: transparent;
+  border: 0;
+}
+
+.highlight .c,
+.highlight .ch,
+.highlight .cm,
+.highlight .c1,
+.highlight .cs,
+.highlight .cp,
+.highlight .cpf {
+  color: #647891;
+}
+
+.highlight .k,
+.highlight .kc,
+.highlight .kd,
+.highlight .kn,
+.highlight .kp,
+.highlight .kr,
+.highlight .kt {
+  color: #4f8cff;
+}
+
+.highlight .s,
+.highlight .sa,
+.highlight .sb,
+.highlight .sc,
+.highlight .dl,
+.highlight .sd,
+.highlight .s2,
+.highlight .se,
+.highlight .sh,
+.highlight .si,
+.highlight .sx,
+.highlight .sr,
+.highlight .s1,
+.highlight .ss {
+  color: #a9c8ff;
+}
+
+.highlight .nf,
+.highlight .fm {
+  color: #a9c8ff;
+}
+
+.highlight .nb,
+.highlight .bp {
+  color: #edf4ff;
+}
+
+.highlight .mi,
+.highlight .mf,
+.highlight .mh,
+.highlight .mo,
+.highlight .il {
+  color: #7aa8ff;
+}
+
+.highlight .o,
+.highlight .ow {
+  color: #edf4ff;
+}
+
+.highlight .na,
+.highlight .nv,
+.highlight .vc,
+.highlight .vg,
+.highlight .vi,
+.highlight .vm {
+  color: #edf4ff;
+}
+
 body.landing-body {
   min-height: 100vh;
   margin: 0;
