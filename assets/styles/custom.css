@@ -204,6 +204,10 @@ body.landing-body::before {
   background: var(--accent);
 }
 
+.action-primary .action-label {
+  color: #1a1409;
+}
+
 .action-primary[href]:hover {
   color: #1a1409;
   background: #f0c77d;
@@ -214,6 +218,10 @@ body.landing-body::before {
   color: var(--paper) !important;
   border-color: var(--line-strong);
   background: transparent;
+}
+
+.action-quiet .action-label {
+  color: var(--paper);
 }
 
 .action-quiet[href]:hover {
