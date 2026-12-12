@@ -1,88 +1,147 @@
 <!DOCTYPE html>
-<html lang="{{ .Site.Language.Lang }}" dir="ltr" data-theme="{{ default "light" .Site.Params.BookTheme }}" data-layout="landing">
+<html lang="{{ .Site.Language.Lang }}" dir="ltr" data-theme="dark" data-layout="landing">
 <head>
   {{ partial "docs/html-head" . }}
 </head>
 <body class="landing-body">
   <div class="landing-shell">
-    <header class="landing-nav">
-      <a class="landing-brand" href="{{ "/" | relURL }}" aria-label="LuaWAG 首页">
-        <span class="landing-brand-mark" aria-hidden="true"></span>
-        <span class="landing-brand-name">LuaWAG</span>
+    <header class="site-head">
+      <a class="site-brand" href="{{ "/" | relURL }}" aria-label="LuaWAG 首页">
+        <span class="site-brand-glyph" aria-hidden="true">L</span>
+        <span class="site-brand-name">LuaWAG</span>
       </a>
 
-      <nav class="landing-nav-links" aria-label="主导航">
+      <nav class="site-nav" aria-label="主导航">
         <a href="{{ "/docs/" | relURL }}">文档</a>
         <a href="https://github.com/Community-LuaWAG/LuaWAG" target="_blank" rel="noreferrer">
-          GitHub <span class="landing-external" aria-hidden="true">↗</span>
+          GitHub <span aria-hidden="true">↗</span>
         </a>
       </nav>
     </header>
 
     <main>
-      <section class="landing-hero">
-        <p class="landing-kicker">LuaJIT · SDL3 · OpenGL 3.3</p>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span>LUA / WINDOWS / 2D</p>
 
-        <h1 class="landing-title">
-          <span class="landing-title-lua">Lua</span><span class="landing-title-wag">WAG</span>
-        </h1>
+          <h1 class="hero-title">
+            <span class="hero-title-lua">Lua</span><span class="hero-title-wag">WAG</span>
+          </h1>
 
-        <p class="landing-lead">
-          一个使用 Lua 编写游戏逻辑的 2D 游戏引擎。
-          把世界更新、暂停和叠加层分开，让帧线有明确的边界。
-        </p>
+          <p class="hero-lead">
+            把游戏逻辑交给 Lua，把窗口、输入、渲染和帧的生命周期交给引擎。
+            这不是脚本绑在引擎上，而是引擎围着脚本的工作方式长出来。
+          </p>
 
-        <div class="landing-actions">
-          <a class="landing-button landing-button-primary" href="{{ "/docs/" | relURL }}">
-            开始阅读 <span aria-hidden="true">→</span>
-          </a>
-          <a class="landing-button landing-button-secondary"
-             href="https://github.com/Community-LuaWAG/LuaWAG"
-             target="_blank" rel="noreferrer">
-            查看源码
-          </a>
+          <div class="hero-actions">
+            <a class="action action-primary" href="{{ "/docs/" | relURL }}">
+              阅读文档 <span aria-hidden="true">→</span>
+            </a>
+            <a class="action action-quiet"
+               href="https://github.com/Community-LuaWAG/LuaWAG"
+               target="_blank" rel="noreferrer">
+              查看源码
+            </a>
+          </div>
+
+          <dl class="hero-facts">
+            <div>
+              <dt>脚本</dt>
+              <dd>LuaJIT</dd>
+            </div>
+            <div>
+              <dt>窗口 / 输入</dt>
+              <dd>SDL3</dd>
+            </div>
+            <div>
+              <dt>渲染</dt>
+              <dd>OpenGL 3.3</dd>
+            </div>
+          </dl>
         </div>
 
-        <div class="landing-meta" aria-label="引擎特性">
-          <span>Windows-first</span>
-          <span>LuaJIT</span>
-          <span>三条帧线</span>
+        <aside class="contract" aria-label="帧线契约示例">
+          <div class="contract-head">
+            <span>FRAME CONTRACT</span>
+            <span>main.lua</span>
+          </div>
+
+          <pre class="contract-code"><code><span class="tok-comment">-- 世界只在这条线里推进</span>
+<span class="tok-keyword">function</span> <span class="tok-fn">MainFrameFunc</span>(dt)
+    world:<span class="tok-fn">step</span>(dt)
+<span class="tok-keyword">end</span>
+
+<span class="tok-comment">-- 暂停线不碰世界</span>
+<span class="tok-keyword">function</span> <span class="tok-fn">PauseFrameFunc</span>(dt)
+    pause_menu:<span class="tok-fn">update</span>(dt)
+<span class="tok-keyword">end</span></code></pre>
+
+          <div class="contract-foot">
+            <span class="contract-dot" aria-hidden="true"></span>
+            Main 与 Pause 互斥
+          </div>
+        </aside>
+      </section>
+
+      <section class="manifesto">
+        <p class="section-label">01 / WHAT IT IS</p>
+        <div class="manifesto-copy">
+          <p>
+            LuaWAG 是一个 Windows-first 的 2D 游戏引擎。
+            它不试图隐藏帧的顺序，而是把
+            <strong>更新、暂停和叠加层</strong>
+            拆成三条互斥的线。
+          </p>
+          <p class="manifesto-note">
+            这样“暂停”不是脚本里的一个 if，
+            而是引擎状态的一部分。
+          </p>
         </div>
       </section>
 
-      <section class="landing-features" aria-label="核心特性">
-        <article class="landing-feature">
-          <div class="landing-feature-index">01</div>
-          <h2>Lua 驱动</h2>
+      <section class="capabilities" aria-label="引擎能力">
+        <article class="capability">
+          <span class="capability-index">02</span>
+          <h2>Lua 先写，引擎后接</h2>
           <p>
-            游戏逻辑写在 Lua 里。LuaJIT 负责脚本执行，
-            引擎负责窗口、输入、绘制和生命周期。
+            游戏逻辑、关卡和 UI 都落在 Lua 侧。
+            引擎只保留窗口、输入、绘制、音频和生命周期这些原生边界。
           </p>
         </article>
 
-        <article class="landing-feature">
-          <div class="landing-feature-index">02</div>
-          <h2>三条帧线</h2>
+        <article class="capability">
+          <span class="capability-index">03</span>
+          <h2>帧线不是装饰</h2>
           <p>
-            Main 推进世界，Pause 处理暂停，
-            Ext 只做叠加层。暂停时世界不会继续走。
+            Main 推进世界，Pause 处理暂停，Ext 只负责叠加层。
+            暂停时世界不继续走，也不靠回放来证明它停了。
           </p>
         </article>
 
-        <article class="landing-feature">
-          <div class="landing-feature-index">03</div>
-          <h2>SDL3 + OpenGL 3.3</h2>
+        <article class="capability">
+          <span class="capability-index">04</span>
+          <h2>底层保持可解释</h2>
           <p>
-            窗口、输入和音频走 SDL3，
-            渲染走 OpenGL 3.3，保持一条清楚的底层边界。
+            SDL3 管窗口和输入，OpenGL 3.3 管绘制。
+            出了问题时，能看见是哪一层先动的手。
           </p>
         </article>
+      </section>
+
+      <section class="start">
+        <p class="section-label">05 / START</p>
+        <div class="start-row">
+          <h2>从目录结构开始，<br>而不是从样板工程开始。</h2>
+          <a class="start-link" href="{{ "/docs/" | relURL }}">
+            进入文档 <span aria-hidden="true">→</span>
+          </a>
+        </div>
       </section>
     </main>
 
-    <footer class="landing-footer">
+    <footer class="site-foot">
       <span>Community-LuaWAG</span>
-      <span class="landing-footer-sep" aria-hidden="true">·</span>
+      <span class="site-foot-sep" aria-hidden="true">/</span>
       <a href="https://github.com/Community-LuaWAG/LuaWAG" target="_blank" rel="noreferrer">GitHub</a>
     </footer>
   </div>
