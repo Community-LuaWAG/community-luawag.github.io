@@ -1,6 +1,6 @@
 ---
 title: 首页
-description: LuaWAG 是一个 Lua 驱动的 2D 游戏引擎。
+description: LuaWAG 是一个使用 Lua 编写游戏逻辑的 Windows-first 通用游戏引擎。
 ---
 
 # 首页
