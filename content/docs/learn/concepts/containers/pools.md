@@ -1,0 +1,214 @@
+---
+title: "池与句柄"
+weight: 30
+---
+
+# 池与句柄
+
+## 一、池是什么
+
+**池 = 容器的存储。**  
+池不是“类”，类也不是“池”。
+
+引擎层：
+
+- 一个池可以装多个 `class_id`；
+- 一个 `class_id` 也可以分布在多个池；
+- `class_id` 是 u16，范围 `0..65535`；
+- 池 id 是 u12，范围 `0..4095`。
+
+`Lumi.Basic.object` 只是一个库层约定：
+
+```text
+class:enemy  → class:1 的自动池，容量 32767
+class:bullet → class:2 的自动池，容量 32767
+```
+
+它采用“一个 class id 一个自动池”（首次 `new` 时建池）。  
+这是 `object` 的实现约定，**不是引擎契约**。
+
+- 容量固定，启动/建池时一次性分配，不扩容；
+- 池有名字，诊断里能看到；
+- 池 id 单调、永不复用。
+
+## 二、三个不同的上限
+
+这里最容易混：
+
+| 上限 | 值 | 含义 |
+|---|---:|---|
+| **每池容量** | **32767** | 一个池最多同时放多少个容器 |
+| **池数量** | **4096** | 整个引擎最多建多少个池 |
+| **class_id 范围** | **65536**（`0..65535`） | 引擎允许的类 id 数量 |
+
+> 用户常说的“池上限 4096”指的是**池的数量**，不是每池 4096 个对象，也不是“类总共只能 4096 个”。
+
+### 2.1 `object` 库的实际限制
+
+`Lumi.Basic.object` 用“一个 class id 一个池”，所以：
+
+```text
+用 object 库时，有对象的 class 数受 4096 个池限制
+```
+
+但这是库的选择。  
+要一个 class 拆到多个池，直接用 `wag.container.*` 或自己写库；  
+引擎本身允许一个 class 跨池，也允许一个池装多个 class。
+
+### 2.2 池满
+
+一个池同时最多 **32767** 个槽：
+
+- 槽数固定；
+- 满了以后新分配 ⇒ L3；
+- 错误信息带池名 / 容量 / 当前存活数。
+
+对策：
+
+| 对策 | 说明 |
+|---|---|
+| 及时 `kill` | 帧末回收后可复用 |
+| 拆类 / 拆池 | 每池各 32767，但池总数有 4096 上限 |
+| 做硬上限 | 玩家能造出来的东西必须有上限 |
+
+### 2.2 80% 预警
+
+存活数达到 80% 时，引擎记一条 **L1**：
+
+```text
+[池] class:bullet 水位 26214 / 32767
+```
+
+看到就该处理，不要等池满 L3。
+
+## 三、池满时“已死未回收”也算占用
+
+`kill` 只是把槽标成 dead：
+
+- 槽在**帧末** `recycle_dead` 前仍算 occupied；
+- 同一帧大量 kill + 大量 new，仍可能撞上池满；
+- 不要假设“kill 了就能立刻腾出槽”。
+
+所以计数要分清：
+
+```lua
+wag.container.count_live(pool)        -- 真正存活
+wag.container.count_occupied(pool)    -- 存活 + 已标死未回收
+wag.container.count_renderable(pool)  -- 可渲染（live + visible + img）
+```
+
+`object.count()` 是 Lua 表层数，不等于池的 live 数。
+
+## 四、句柄是什么
+
+`b.handle` 是一个**不透明的 53 位整数**：
+
+```text
+gen:26 | pool:12 | index:15
+```
+
+- `index`：池内槽位，15 位；
+- `pool`：池 id，12 位；
+- `gen`：代号，回收后递增。
+
+它编码了“哪个池、哪个槽、哪一代”，不是一个普通 ID。
+
+### 4.1 可以做的三件事
+
+```lua
+object.kill(b.handle)          -- 交给库 / 引擎去杀
+wag.container.alive(b.handle)  -- 这个句柄还活着吗
+比较相等（==）                  -- 判断“是不是同一个”
+```
+
+`wag.container.alive` 接收的是**句柄**，不是池。  
+要按池统计，用 `count_live(pool)`。
+
+### 4.2 不能做的三件事
+
+| 禁止 | 为什么 |
+|---|---|
+| **算术**（`h + 1`、`h > other`） | 它是打包值；大小与顺序没有意义 |
+| **序列化**（存盘、转字符串） | 下次启动后代号会变，旧句柄指向别的对象或失效 |
+| **长期缓存**（跨帧存着用） | 对象回收后句柄立即失效 |
+
+> 要存盘就存你自己的逻辑标识（比如“第 3 波第 5 颗”），不要存句柄。
+
+## 五、句柄失效
+
+**立即失效**，再用通常会让进程终止，不是返回 `nil`。
+
+容易踩的三个场景：
+
+1. A 记着 B 的句柄，B 先死 ⇒ A 下一帧用 B 的句柄 ⇒ 崩；
+2. `replace` 换图后旧句柄立即失效；
+3. 帧中途杀对象，同一帧稍后又用它。
+
+建议：
+
+- 需要引用另一个对象时，存自己的编号；
+- 使用前 `wag.container.alive(h)` 确认；
+- 不要跨帧缓存句柄。
+
+## 六、`kill` 与帧末回收
+
+`object.kill(handle)`：
+
+1. 调类的 `kill(b)`；
+2. 从对象列表移除；
+3. 容器标 dead；
+4. 帧末 `recycle_dead` 真正回收。
+
+如果类声明了 `del`：
+
+- `del(b)` 在帧末回收时调用；
+- 这时 `b.handle` 仍然有效；
+- 适合做需要句柄的收尾。
+
+不要把“标 dead”当成“已经回收”；  
+同一帧后面的逻辑仍可能看到槽被占用。
+
+## 七、`replace` 的句柄变化
+
+```lua
+local nb = object.replace(b, { img_id = new_img })
+```
+
+- 返回新表 `nb`；
+- 新句柄在 `nb.handle`；
+- 旧句柄立即失效；
+- 旧表可能进入 `del` 派发；
+- 之后用旧 `b.handle` 会崩。
+
+## 八、统计命令
+
+```lua
+wag.container.count_live(pool)
+wag.container.count_live_all()
+wag.container.count_occupied(pool)
+wag.container.count_occupied_all()
+wag.container.count_renderable(pool)
+wag.container.count_renderable_all()
+
+wag.container.alive(handle)   -- 单个句柄
+object.count()                -- 库层 Lua 表数量
+```
+
+`pool` 是池 id；`handle` 是单个容器句柄。  
+不要把两者混用。
+
+## 九、检查表
+
+- 每池最多 32767；
+- 全引擎最多 4096 个池；
+- 池满 / 池数满都是 L3；
+- `kill` 后槽到帧末才回收；
+- 句柄不能算术 / 存盘 / 长期缓存；
+- `alive` 收句柄，`count_live` 收池；
+- `replace` 后旧句柄失效。
+
+---
+
+## 相关
+
+- [查问题：池满 / 句柄失效](/docs/reference/symptoms/#containers)

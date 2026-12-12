@@ -1,0 +1,210 @@
+---
+title: "字体资源"
+weight: 10
+---
+
+# 字体资源
+
+> 这里讲“字体文件怎么进入引擎、怎么查、怎么卸”。  
+> 排版、对齐、基线、富文本见 [/docs/learn/concepts/rendering/text/](/docs/learn/concepts/rendering/text/)。
+
+## 一、加载字体
+
+```lua
+local font = require("Lumi.Basic.font")
+local resolve = require("WagLib.resolve")
+
+local ok = font.load(
+    "ui",
+    resolve.luminosa_dir() .. "/Project/ui.ttf",
+    32
+)
+```
+
+参数：
+
+```text
+font.load(name, path, pixel_size)
+```
+
+- `name`：逻辑名；
+- `path`：`.ttf` / `.otf` 路径；
+- `pixel_size`：像素高度，必须大于 0。
+
+做的事：
+
+1. 读字体文件；
+2. 交给 TrueType/CFF 解析；
+3. 建立逻辑名 → 引擎字体句柄的映射；
+4. 按需把字形栅格化到字体图集页。
+
+不是“把整份字体一次性渲染成一张大图”。
+
+## 二、返回与失败
+
+- 成功返回 `true`；
+- 失败返回 `false`，原因进日志；
+- 同名再次 `load` 会替换旧字体；
+- 旧句柄不会继续有效；
+- 字体文件格式不接受时，不会得到一个空字体。
+
+## 三、字号
+
+`pixel_size` 是像素高度。  
+同一文件不同字号，应该分别加载成不同名字：
+
+```lua
+font.load("ui_small", path, 24)
+font.load("ui_large", path, 48)
+```
+
+不要用同一个名字反复切换字号；  
+那会替换旧字体，已经缓存的字形也会失效。
+
+## 四、支持格式
+
+当前承诺：
+
+```text
+.ttf
+.otf
+```
+
+轮廓：
+
+```text
+TrueType 轮廓（glyf）
+CFF 轮廓
+```
+
+不是：
+
+```text
+TTC 集合
+Type1
+任意系统字体集合
+```
+
+## 五、图集页
+
+字体字形不是无限大的图集：
+
+- 页按 shelf 分配；
+- 页满会开新页；
+- 每个字体最多 **8 页**；
+- 页大小 **1024×1024**；
+- 到上限后新字不再画，并记一条 L2（只记一次）。
+
+所以：
+
+- 大字号 + 大量汉字会更快用完页；
+- 需要一个字体覆盖很多字时，先评估页数；
+- 不要靠“加载所有字号”来碰运气。
+
+## 六、查询
+
+```lua
+font.exists("ui")             -- 逻辑名存在且句柄仍有效
+font.handle("ui")             -- 引擎句柄；日常不要直接用
+font.metrics("ui")            -- 字体度量
+font.has_glyph("ui", 0x4E2D)  -- “中”
+```
+
+`font.metrics` 返回拷贝：
+
+```text
+pixel_size / ascent / descent / line_gap / line_height / num_glyphs
+```
+
+可用它算行高、基线、文本框高度。
+
+## 七、缺字
+
+字体没有某个码点时：
+
+- 引擎会使用字体自身的 `.notdef` 字形；
+- 同一字体同一码点只记一次 L1 日志；
+- 不会凭空生成一个正确替代字形。
+
+所以：
+
+```lua
+if not font.has_glyph("ui", codepoint) then
+    -- 回退字体 / 换文案 / 提示
+end
+```
+
+多语言 UI 要在装载期检查覆盖范围，不要等玩家看到 `.notdef`。
+
+## 八、绘制与量宽
+
+```lua
+font.draw("ui", "文本", 0, 200, {
+    color = 0xFFFFFFFF,
+    align = "center",
+    scale = 1.0,
+    layer = 1000000,
+    z = 0.0,
+})
+
+local w = font.measure("ui", "文本", 1.0)
+```
+
+- `font.draw` 只能在渲染相位调用；
+- `baseline` 是世界坐标基线，`y` 向上；
+- `align`：`left` / `center` / `right`；
+- `measure` 返回已乘 `scale` 的宽度；
+- 字体未加载时 `draw` 返回 `nil`，`measure` 返回 0。
+
+## 九、卸载
+
+```lua
+font.unload("ui")
+```
+
+幂等。  
+卸载后同名 `draw` 返回 `nil`，直到重新加载。
+
+如果还有绘制项引用旧字形，不要在同一帧中途卸载；  
+先停止使用，再卸载。
+
+## 十、LuaSTG 兼容名
+
+```lua
+font.RenderTTF("ui", "Hello", 0, 200, 0xFFFFFFFF, "center", 1.0, 1000000, 0.0)
+```
+
+参数顺序：
+
+```text
+name, text, x, baseline, color, align, scale, layer, z
+```
+
+只是 `font.draw` 的固定参数包装。
+
+## 十一、低层 `wag.font`
+
+```lua
+local h = wag.font.load_ttf("ui", path, 32)
+wag.font.glyph(h, codepoint)
+wag.font.has_glyph(h, codepoint)
+wag.font.metrics(h)
+wag.font.unload("ui")
+```
+
+低层接口通常只给：
+
+- 字体工具；
+- 排版库；
+- 调试器。
+
+日常游戏代码用 `Lumi.Basic.font`。
+
+## 十二、检查表
+
+- 一个字号一个逻辑名；
+- 不把字体句柄存盘；
+- 中文先查 `has_glyph`；
+- 关注 8 页上限；
+- 卸载前确认没有绘制项引用；
+- 绘制只在渲染相位。

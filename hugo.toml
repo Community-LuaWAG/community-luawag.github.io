@@ -10,7 +10,7 @@ enableRobotsTXT = true
   weight = 1
 
 [params]
-  BookTheme = 'light'
+  BookTheme = 'dark'
   BookToC = true
   BookSearch = true
   BookSection = 'docs'

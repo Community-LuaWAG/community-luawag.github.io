@@ -1,0 +1,972 @@
+---
+title: "帧线与状态变更权"
+weight: 20
+---
+
+# 帧线与状态变更权
+
+> 这一篇讲“谁在什么时候跑、谁有权改什么”：三条帧线、六个大循环、暂停帧、状态变更权，以及为什么不能用 `__gc` 管游戏生命周期。
+>
+> 时间颗粒、`dtg` / `frame`、一帧的完整阶段顺序、变速与回放，见 [时间与时序逻辑](/docs/learn/concepts/timing/time/)。
+
+## 目录
+
+1. 三条帧线
+2. 为什么叫“帧线”
+3. 六个大循环
+4. 暂停帧的特殊性
+5. 状态变更权
+6. 玩法类暂停
+7. 暂停类玩法
+8. 不要用 `__gc` 管理游戏生命周期
+9. 最小骨架
+10. 帧线侧必须记住的规则
+
+---
+
+## 一、三条帧线
+
+| 帧线 | 什么时候跑 | 用途 |
+|---|---|---|
+| **Main** | 正常帧 | 世界逻辑 + 场景渲染 |
+| **Pause** | 暂停帧 | 暂停菜单逻辑 + 暂停画面 |
+| **Ext** | **每帧都跑** | 叠加层：HUD、调试、跨暂停的表现 |
+
+关系：
+
+- Main 和 Pause 互斥；
+- Ext 永远在旁边。
+
+> **Ext 不是“第三个世界”。**  
+> 把世界逻辑放进 Ext，暂停时世界仍然会动。  
+> Ext 只应该放“暂停时也要继续”的东西。
+
+一帧中三条帧线的具体排列顺序，见 [时间与时序逻辑 §三](/docs/learn/concepts/timing/time/) 的帧顺序图。
+
+---
+
+## 二、为什么叫“帧线”
+
+“帧线”这个名字听起来像“时间线”，但它真正管的是：
+
+> **这一帧走哪条执行路线，以及这条路线有没有权改世界状态。**
+
+### 2.1 帧线是轨道
+
+把每一帧想成一次发车：
+
+- 正常帧走 Main 轨道；
+- 暂停帧走 Pause 轨道；
+- Ext 是旁边一直亮着的侧线，每帧都跑。
+
+轨道本身不产生输入，也不产生状态；它只决定这一帧的输入被送到哪个站台、哪个站台有权改状态。
+
+### 2.2 输入是火车
+
+输入不是轨道，输入是**在轨道上跑的火车**。
+
+同一批输入，走到 Main 站台和走到 Pause 站台，后果不同：
+
+- Main 站台可以推进世界；
+- Pause 站台只能动暂停菜单；
+- Ext 侧线只能动叠加层。
+
+所以“状态变更权”不是另一个东西，它就是**这条轨道允许写什么**。
+
+### 2.3 切换帧线就是扳道岔
+
+`pause()` / `resume()` 不是立刻把世界切走，而是在帧末扳道岔：
+
+- 本帧仍然走原来的轨道；
+- 下一帧才换到另一条轨道。
+
+这和 [暂停与恢复](/docs/learn/concepts/timing/pause/) 里“状态切换在帧末生效”是同一条规则。
+
+### 2.4 一个最小类比
+
+```text
+帧 1 ── 主帧线 ── 输入 A ──▶ 世界推进一步
+帧 2 ── 主帧线 ── 输入 B ──▶ 世界推进一步
+帧 3 ── 扳道岔 ──▶ 暂停帧线 ── 输入 C ──▶ 世界停住，暂停菜单动
+帧 4 ── 暂停帧线 ── 输入 D ──▶ 暂停菜单继续动
+帧 5 ── 扳回主帧线 ── 输入 E ──▶ 世界继续
+```
+
+Ext 是旁边一直亮着的侧线，不参与主/暂停之间的扳道。
+
+### 2.5 这只是类比
+
+轨道、火车、道岔都是形象化说法，**不代表严格同构**。
+
+真实结构里：
+
+- Main / Pause 互斥；
+- Ext 是每帧都跑的叠加线；
+- 帧线不是线程，也不是物理上的连续轨道；
+- “扳道岔”只是说明执行路线切换，不是真的有一个铁路调度器。
+
+但用这套比喻记“帧线 = 执行轨道，输入 = 火车，切换 = 扳道岔”，足够帮助理解为什么名字叫“帧线”，实际内容却是“状态变更权”。
+
+### 2.6 它不是什么
+
+> ⚠️ **帧线不是时间轴上的内容轨道。**
+>
+> 它不负责在时间轴上排动画、音频、镜头；  
+> 不要拿 Unity Timeline 那种“轨道”概念来套。
+
+三条帧线在**形式上已经完备**：
+
+- Main / Pause 二选一；
+- Ext 每帧并行；
+- 没有第四条“渲染帧线 / 音频帧线 / AI 帧线 / 物理帧线”。
+
+渲染和音频没有世界状态变更权；它们是输出或表现，不是新的执行路线。
+
+重 AI 推理、重物理仿真，跟状态变更权没有关系。  
+它们只是某条帧线内部的计算负载；计算再重，也不会让它们获得改世界状态的资格，更不需要为此新增帧线。
+
+---
+
+## 三、六个大循环
+
+这六个名字是游戏代码最常写的入口。
+
+| 大循环 | 对应钩子 | 什么时候跑 | 主要职责 |
+|---|---|---|---|
+| `ExtFrameFunc` | `on_frame_ext` | **每帧**，逻辑相位最前 | 叠加层逻辑 |
+| `MainFrameFunc` | `on_frame_main` | 仅正常帧 | 主世界逻辑 |
+| `PauseFrameFunc` | `on_frame_pause` | 仅暂停帧 | 暂停逻辑 |
+| `MainRenderFunc` | `on_render_main` | 仅正常帧 | 场景绘制 |
+| `PauseRenderFunc` | `on_render_pause` | 仅暂停帧 | 暂停画面 |
+| `ExtRenderFunc` | `on_render_ext` | **每帧**，画在所有内容之上 | HUD / 调试 |
+
+对应关系：
+
+```text
+ExtFrameFunc   → on_frame_ext
+MainFrameFunc  → on_frame_main
+PauseFrameFunc → on_frame_pause
+MainRenderFunc → on_render_main
+PauseRenderFunc→ on_render_pause
+ExtRenderFunc  → on_render_ext
+```
+
+### 3.1 正常帧跑哪些
+
+```text
+ExtFrameFunc
+MainFrameFunc
+MainRenderFunc
+ExtRenderFunc
+```
+
+### 3.2 暂停帧跑哪些
+
+```text
+ExtFrameFunc
+PauseFrameFunc
+PauseRenderFunc
+ExtRenderFunc
+```
+
+### 3.3 每帧都跑哪些
+
+```text
+ExtFrameFunc
+ExtRenderFunc
+```
+
+---
+
+## 四、暂停帧的特殊性
+
+### 4.1 暂停不是“世界自己停”
+
+暂停是一条**帧线**：
+
+- Main 不跑；
+- Pause 跑；
+- Ext 照跑。
+
+所以：
+
+- 世界逻辑不会自动推进；
+- 暂停菜单可以在 `PauseFrameFunc` 里收输入；
+- HUD/动画可以继续放在 Ext 线。
+
+### 4.2 引擎不会替你画暂停世界
+
+引擎在暂停帧不会重画你的世界，也不会把上一帧自动贴回来。  
+`PauseRenderFunc` 必须自己画：
+
+- 想冻结画面：先把当前世界重新提交一次；
+- 想纯色/菜单：画自己的背景。
+
+**什么都不画 ⇒ 视口内是哨兵蓝，视口外是信箱黑。**  
+（视口刚好铺满窗口时，看到的就是整片哨兵蓝。）
+
+### 4.3 暂停状态在帧末生效
+
+`wag.engine.pause()` / `wag.engine.resume()` 都是请求：
+
+> 本帧读到的状态 = 本帧实际运行的状态。  
+> 状态切换在帧末生效。
+
+`resume()` 只松 `user` 位；  
+如果还有失焦等源按着，游戏依然是暂停的。
+
+具体暂停源与恢复规则见 `/docs/learn/concepts/timing/pause/`。
+
+### 4.4 暂停帧线的边界：主世界、表现与 meta
+
+> ⚠️ **主世界仿真在暂停时不能继续；表现层可以；meta 玩法可以碰暂停，但必须显式、可管理。**
+
+#### 4.4.1 硬规则：不要让主世界偷跑
+
+暂停帧线是主世界停住的唯一合法状态。  
+下面这些做法都属于让主世界绕过暂停帧线：
+
+- 把主世界仿真（敌人、子弹、AI、物理、计时器）塞进 `ExtFrameFunc`；
+- 在 `PauseFrameFunc` / `PauseRenderFunc` 里继续推进主世界；
+- 在渲染钩子里顺手推进世界；
+- 用 `__gc`、异步回调、后台线程或定时器直接改世界状态；
+- 用 `os.clock()` / `os.time()` 等墙钟驱动主世界仿真、计时器、冷却、AI 或物理。
+
+注意最后一条：墙钟不是绝对禁用。  
+它只能用于**纯表现**，比如暂停菜单动画、BOSS 手的动画；不能参与主世界的状态判定。
+
+#### 4.4.2 合法的 meta：可以碰暂停，但要仔细管理
+
+Meta 玩法可以故意和暂停菜单互动，例如：
+
+- BOSS 从游戏内把手伸进暂停菜单；
+- 帮你按下“继续游戏”，也就是“不允许暂停”；
+- 强行打断暂停菜单；
+- 在暂停页里做纯表现恐吓。
+
+这是合法玩法，不是“绕过暂停帧线”。  
+但它必须满足下面的管理规则：
+
+1. **只操作暂停/恢复和表现，不推进主世界**；
+2. 通过显式的 `pause()` / `resume()` 请求操作，并遵守帧末生效；
+3. 有明确的所有权：谁决定暂停、谁能否决、谁负责恢复，不能玩家、菜单、BOSS 三方同时抢；
+4. 有状态机和冷却，不能每帧反复 toggle；
+5. 墙钟只能驱动表现动画；涉及“什么时候按继续”的判定，优先用逻辑帧，不要让它变成不可复现的墙钟随机；
+6. 对玩家可见、可解释，不能静默改暂停状态；
+7. 如果它影响主世界状态，必须按普通玩法逻辑处理，而不是藏在 meta 层里偷偷改。
+
+另外要记住：`resume()` 只松 `user` 位。  
+如果失焦等其他暂停源还按着，BOSS 按了“继续”也不代表游戏真的会继续。
+
+#### 4.4.3 表现层可以继续，主世界不能
+
+暂停时允许继续的，只能是**表现层**：
+
+- HUD；
+- 暂停菜单；
+- 暂停页特效；
+- 不改变世界状态的纯表现动画；
+- 音频播放（前提是不回调改世界状态）。
+
+不能继续的是**主世界状态**：
+
+- 敌人；
+- 子弹；
+- 计时器；
+- 冷却；
+- AI；
+- 物理；
+- 关卡推进。
+
+#### 4.4.4 后果
+
+> 一旦暂停时主世界偷偷前进，恢复后玩家看到的画面、暂停前后的状态就会对不上。  
+> rep 可能完全不炸：多跑的步也被记录，序列仍然自洽；也可能在某个输入、计时或 RNG 路径上突然炸开——而且不知道是哪一天。  
+> 回放和暂停本来就不是同一套契约：回放管的是逻辑步序列，暂停管的是“暂停帧要不要产生步”。  
+> 所以暂停写崩了，rep 完全可能完好无损——它只是根本没经过那条断言。  
+> “rep 能跑完”不能作为暂停正确的证据。
+
+Meta 玩法也一样：  
+它可以故意碰暂停，但如果不管理所有权、状态机和恢复路径，最后炸的不是“暂停菜单”，而是整局状态。
+
+#### 4.4.5 回放不炸 ≠ 暂停正确
+
+有一种很容易骗过测试的写法：
+
+```text
+把游戏逻辑放进 ExtFrameFunc
+拖拽/失焦/全屏时引擎已经暂停
+但 Ext 仍然每帧跑
+世界仍然 game.update
+```
+
+它的 rep 甚至可能完全不炸。原因是：
+
+- rep 记录的是**逻辑步序列**，不是“暂停/恢复事件”；
+- Ext 在暂停帧产生的步也被录进去；
+- 回放时按同样的步序列消费；
+- 输入在拖拽期间被模态循环过滤，录到的是“无输入”；
+- `dtg` 固定、没有墙钟随机，于是序列仍然确定。
+
+所以：
+
+> **游戏逻辑放 Ext，你的 rep 也不炸。但是请问一句：“真的暂停了吗？”**
+
+rep 不炸只说明：
+
+```text
+这段逻辑是确定的
+```
+
+不说明：
+
+```text
+暂停语义是对的
+```
+
+更准确地说：
+
+```text
+回放成立 = 逻辑步序列可重放
+暂停正确 = 暂停帧不产生主世界步
+```
+
+这两件事可以同时成立，也可以像上面那样被拆开。
+
+**rep 通过不能证明暂停正确；它测的是步序列，不是暂停语义。**  
+要测暂停，必须直接测暂停帧的不变量：
+
+- 玩家位置、速度、无敌时间不变；
+- BOSS 相位、开火计时、重生计时不变；
+- 子弹位置、存活数量不变；
+- 分数、关卡计时、回放帧计数不变；
+- 拖拽窗口、失焦、切全屏、最小化时都成立。
+
+确定性不是正确性。  
+一个错误只要足够稳定，也能通过回放。
+
+---
+
+## 五、状态变更权
+
+三条帧线不只是“谁先跑”，还是“谁有权改什么”。
+
+### 5.1 世界状态只在帧钩子里改
+
+逻辑状态只在 `on_frame_main` / `on_frame_pause` / `on_frame_ext` 里改。
+
+不要在渲染钩子里改世界状态：
+
+- `on_render_main`
+- `on_render_pause`
+- `on_render_ext`
+
+渲染钩子只负责画。  
+在渲染里改状态，会产生“这一帧到底算哪一帧”的问题，也会破坏回放和暂停语义。
+
+### 5.2 绘制只在渲染钩子里做
+
+绘制只在 `on_render_*` 里做，不在 `on_frame_*` 里做。
+
+`on_frame_*` 负责推进世界，`on_render_*` 负责把世界画出来。  
+两件事混在一起，暂停帧和掉帧帧都会出问题。
+
+### 5.3 Ext 不是“第三个世界”
+
+Ext 的“状态变更权”只覆盖叠加层：
+
+- HUD；
+- 调试数据；
+- 暂停时也要继续的表现。
+
+它不能拿来改主世界。  
+把主世界逻辑放进 Ext，暂停时世界仍然会动。
+
+### 5.4 暂停与恢复的请求也在帧末生效
+
+`wag.engine.pause()` / `wag.engine.resume()` 是请求，不是立即切换：
+
+> 本帧读到的状态 = 本帧实际运行的状态。  
+> 状态切换在帧末生效。
+
+不要在帧中途假设“已经暂停了”或“已经恢复了”。
+
+### 5.5 不要用 `__gc` 改状态
+
+`__gc` 不在三条逻辑帧线里，不能用来改游戏状态。  
+见 §八。
+
+---
+
+## 六、玩法类暂停
+
+> 本章 Lua 代码都是**示例伪代码**，不代表增强库已经提供这些 API。
+
+### 6.1 引擎暂停是帧线，所以玩法暂停会自动挂起
+
+玩法类暂停不是“再给引擎加一个暂停开关”。  
+它是在 Main 线内部，对某一类对象少跑一步或不写回。
+
+之所以能这样，是因为引擎暂停是一条**帧线**：
+
+- 玩家暂停 → 本帧走 Pause 线；
+- Main 线**根本不跑**；
+- 放在 Main 里的玩法逻辑、冻结计数、倒计时，全部自动停住。
+
+所以：
+
+> 玩家按下游戏本身的暂停，玩法类暂停自动挂起；  
+> 倒计时自动冻结；  
+> 恢复时倒计时从原来的值继续。
+
+这不是靠每个玩法系统自己查询 `info.paused` 实现的，而是因为 Main 线本身没有运行。
+
+### 6.2 三种冻结语义
+
+脚本侧可以表达三种不同的“冻”：
+
+| 语义 | 逻辑帧 `frame` | 写回 | 典型用途 |
+|---|---|:--:|---|
+| **硬冻结** | 不跑 | 不写回 | 子弹、敌人完全停住 |
+| **动冻结** | 跑，但 `dt = 0` | 写回 | 子弹悬停，光效/动画继续转 |
+| **算不提交** | 正常跑 | 不写回 | 延迟提交、渲染滞后 |
+
+无论哪一种，都必须记住一条铁律：
+
+> **冻结的是运动和逻辑，不是生死。**
+
+硬冻结如果连“收集 `dead`”也跳掉，冻结期间标记死亡的对象就永远不会回收；  
+池会被慢慢填满，最后以“池满”错误出现，而不是立刻报错。
+
+### 6.3 示例：STG 冻结子弹
+
+下面只是**示例伪代码**，不代表增强库已经提供这些 API。
+
+```lua
+-- 示例：按类冻结，不是库 API
+local freeze_depth = {
+    enemy_bullet = 0,
+    player_bullet = 0,
+}
+
+local function push_freeze(scope)
+    freeze_depth[scope] = freeze_depth[scope] + 1
+end
+
+local function pop_freeze(scope)
+    freeze_depth[scope] = math.max(0, freeze_depth[scope] - 1)
+end
+
+local function frozen(scope)
+    return freeze_depth[scope] > 0
+end
+```
+
+STG 里可以只冻敌人子弹：
+
+```lua
+-- 示例：只冻结某一类
+function freeze_enemy_bullets()
+    push_freeze("enemy_bullet")
+end
+
+function unfreeze_enemy_bullets()
+    pop_freeze("enemy_bullet")
+end
+```
+
+驱动时：
+
+```lua
+-- 示例：硬冻结跳过 update，但 dead 仍然要收集
+if not frozen("enemy_bullet") then
+    for i = 1, #enemy_bullets do
+        update_bullet(enemy_bullets[i], dt)
+    end
+end
+
+-- 回收 dead 不因冻结而跳过
+collect_dead(enemy_bullets)
+```
+
+这类冻结只停对象，不停整个游戏时间。  
+玩家仍然可以移动、暂停菜单仍然可以打开；只有被冻结的类不动。
+
+### 6.4 示例：类银河城冻结敌人和特效
+
+敌人可以“动冻结”：
+
+```lua
+-- 示例：dt = 0，动画计时器仍然走
+local enemy_dt = frozen("enemies") and 0 or dt
+
+for i = 1, #enemies do
+    update_enemy(enemies[i], enemy_dt)
+end
+```
+
+特效可以单独冻结，不影响敌人：
+
+```lua
+-- 示例：只冻特效
+local effect_dt = frozen("effects") and 0 or dt
+
+for i = 1, #effects do
+    update_effect(effects[i], effect_dt)
+end
+```
+
+“冻敌人”和“冻特效”是两个独立作用域。  
+一个恢复，不应该把另一个也解冻。
+
+### 6.5 示例：倒计时自动冻结
+
+倒计时放在 Main 线里：
+
+```lua
+-- 示例：倒计时放在 Main 线
+local countdown = 10.0
+
+function MainFrameFunc(info)
+    if not frozen("countdown") then
+        countdown = countdown - info.dtg
+    end
+end
+```
+
+玩家暂停时：
+
+- Main 不跑；
+- `countdown` 不减；
+- 恢复后从原来的值继续。
+
+如果把倒计时放在 `ExtFrameFunc`，它会在暂停期间继续走；  
+那不是“玩法暂停”，而是绕过了暂停帧线。
+
+### 6.6 多个玩法类暂停如何叠加
+
+可以同时存在多个玩法类暂停，例如：
+
+- 冻敌人；
+- 冻子弹；
+- 冻特效；
+- 冻倒计时。
+
+它们可以同时存在，只要保证**不会互相穿透**：
+
+1. 每个暂停有自己的作用域（类 / 对象集合）；
+2. 进入用计数 +1，退出只减自己的计数；
+3. 不要用一个全局 `paused = false` 去“统一恢复”；
+4. 同一个对象被多个暂停覆盖时，用引用计数或集合，不能后退出者把先进入者一起解冻；
+5. 恢复顺序不改变最终状态，只改变中间状态。
+
+一个简单的组合示例：
+
+```lua
+-- 示例：多个作用域独立计数
+local freeze_depth = {
+    enemies = 0,
+    bullets = 0,
+    effects = 0,
+    countdown = 0,
+}
+
+local function enter(scope)
+    freeze_depth[scope] = freeze_depth[scope] + 1
+end
+
+local function leave(scope)
+    freeze_depth[scope] = math.max(0, freeze_depth[scope] - 1)
+end
+
+local function is_frozen(scope)
+    return freeze_depth[scope] > 0
+end
+```
+
+如果两个玩法都要冻“敌人”，它们各自 `enter("enemies")`，各自 `leave("enemies")`。  
+第一个退出时，第二个仍然持有，敌人不能提前解冻。
+
+### 6.7 玩法类暂停的规则
+
+- 玩法类暂停只作用于 Main 线内部的对象/类，不新开第四条帧线；
+- 不查询、不覆盖引擎级暂停；
+- 不把冻结计数或倒计时放进 Ext；
+- 不把“冻结”实现成“对象死亡/删除”；
+- 硬冻结仍然要收集 `dead`；
+- 多个暂停用独立作用域/引用计数，不互相穿透；
+- 玩家暂停时，玩法暂停和倒计时自动挂起，恢复后继续。
+
+---
+
+## 七、暂停类玩法
+
+> 本章 Lua 代码都是**示例伪代码**，不代表增强库已经提供这些 API。
+
+第六章是“在游戏里暂停某一类东西”。  
+这一章方向相反：**在暂停界面里做玩法**。
+
+### 7.1 暂停界面本身可以承载玩法
+
+`PauseFrameFunc` 在暂停期间照常运行，输入也照常采样。  
+所以暂停界面不只是“菜单”，也可以是一个小游戏：
+
+- 小恐龙跳仙人掌；
+- 三消；
+- 音游；
+- 临时解谜。
+
+它和主世界的关系是：
+
+- 只操作暂停界面的状态；
+- 不推进主世界；
+- 不改变引擎级暂停；
+- 玩家恢复游戏时，暂停小游戏可以整体丢弃或保留。
+
+### 7.2 系统暂停界面本身也可以被玩法类暂停
+
+系统暂停界面本身也可以再被“玩法类暂停”冻住，例如：
+
+- 暂停菜单里再打开一个设置子页；
+- 子页打开时，暂停界面里的小恐龙停住；
+- 关闭子页后，小恐龙继续。
+
+输入仍然自动进入 `PauseFrameFunc`，不需要另开一条输入通道。  
+但必须管理好按键，尤其是 `Esc`：
+
+- `Esc` 留给“关闭子页 / 恢复游戏”；
+- 跳跃、选择、消除用 `Space` / `Z` / 鼠标；
+- 不要让 `Esc` 同时承担“跳”和“恢复”；
+- 子页打开时，`Esc` 只关子页，不恢复游戏；
+- 子页关闭后，`Esc` 才恢复游戏。
+
+一个最小的暂停层级：
+
+```lua
+-- 示例：暂停菜单里的子页，不是库 API
+local submenu_open = false
+
+function PauseFrameFunc(info)
+    if input.press("pause") then
+        if submenu_open then
+            submenu_open = false      -- 先关子页
+        else
+            wag.engine.resume()       -- 再恢复游戏
+        end
+        return
+    end
+
+    if submenu_open then
+        -- 子页自己的逻辑；暂停小游戏不更新
+        return
+    end
+
+    -- 暂停小游戏在这里更新
+end
+```
+
+### 7.3 示例：暂停界面的 Chrome 断网小恐龙 ACT
+
+下面是一个“暂停时玩小恐龙”的示例，模仿 **Chrome 浏览器断网页面那只跳仙人掌的小恐龙**。  
+它只在 `PauseFrameFunc` 里维护自己的状态，不碰主世界。
+
+```lua
+-- 示例：暂停界面小恐龙，不是库 API
+local dino = {
+    x = 80,
+    y = 0,
+    vy = 0,
+    grounded = true,
+}
+
+local cactus = {
+    x = 640,
+    w = 24,
+}
+
+local submenu_open = false
+
+input.bind("pause_jump", { keys = { "SPACE", "Z" } })
+
+local function reset_dino()
+    dino.x = 80
+    dino.y = 0
+    dino.vy = 0
+    dino.grounded = true
+    cactus.x = 640
+end
+
+function PauseFrameFunc(info)
+    if input.press("pause") then
+        if submenu_open then
+            submenu_open = false
+        else
+            wag.engine.resume()
+        end
+        return
+    end
+
+    if submenu_open then
+        return
+    end
+
+    local dt = info.dtg
+
+    -- 跳跃
+    if input.press("pause_jump") and dino.grounded then
+        dino.vy = 520
+        dino.grounded = false
+    end
+
+    -- 重力
+    if not dino.grounded then
+        dino.vy = dino.vy - 1800 * dt
+        dino.y = dino.y + dino.vy * dt
+        if dino.y <= 0 then
+            dino.y = 0
+            dino.vy = 0
+            dino.grounded = true
+        end
+    end
+
+    -- 仙人掌移动
+    cactus.x = cactus.x - 260 * dt
+    if cactus.x < -cactus.w then
+        cactus.x = 640
+    end
+
+    -- 碰撞：小恐龙的脚和仙人掌的顶部
+    local hit = dino.x + 20 > cactus.x
+        and dino.x < cactus.x + cactus.w
+        and dino.y < 28
+
+    if hit then
+        reset_dino()
+    end
+end
+```
+
+`PauseRenderFunc` 负责画恐龙、仙人掌和分数；  
+这里不展开绘制，重点在暂停帧线里的状态更新。
+
+### 7.4 示例：暂停界面的三消
+
+三消也是同一种结构：  
+状态只在暂停界面里，按键/鼠标输入从 `PauseFrameFunc` 来。
+
+```lua
+-- 示例：暂停界面三消，不是库 API
+local board = {
+    1, 2, 3,
+    2, 3, 1,
+    3, 1, 2,
+}
+
+local selected = nil
+
+input.bind("pause_action", { mouse = { 1 } })
+
+local function at(x, y)
+    return (y - 1) * 3 + x
+end
+
+local function swap(a, b)
+    board[a], board[b] = board[b], board[a]
+end
+
+local function has_match()
+    for y = 1, 3 do
+        if board[at(1, y)] == board[at(2, y)]
+            and board[at(2, y)] == board[at(3, y)] then
+            return true
+        end
+    end
+    for x = 1, 3 do
+        if board[at(x, 1)] == board[at(x, 2)]
+            and board[at(x, 2)] == board[at(x, 3)] then
+            return true
+        end
+    end
+    return false
+end
+
+function PauseFrameFunc(info)
+    if input.press("pause") then
+        wag.engine.resume()
+        return
+    end
+
+    if input.press("pause_action") then
+        local mx, my = input.mouse_pos()
+        local x = math.floor(mx / 64) + 1
+        local y = math.floor(my / 64) + 1
+        if x >= 1 and x <= 3 and y >= 1 and y <= 3 then
+            if selected == nil then
+                selected = at(x, y)
+            else
+                swap(selected, at(x, y))
+                if not has_match() then
+                    swap(selected, at(x, y))   -- 不成立，换回来
+                end
+                selected = nil
+            end
+        end
+    end
+end
+```
+
+这里的三消也只在暂停界面里跑；它不需要主世界，也不需要 `rep`。
+
+### 7.5 暂停小游戏不进入 rep
+
+`rep` 记录的是主世界每个逻辑帧的输入，不记录暂停帧线。  
+所以：
+
+- 暂停小游戏的输入不进录像；
+- 暂停小游戏的状态不进回放；
+- 恢复游戏后，小游戏状态可以丢弃；
+- 想给暂停小游戏做录像，只能另做一套记录，不能指望 `rep`。
+
+对绝大多数项目来说，这没有需求。  
+但不要把“暂停小游戏也需要回放”当成默认前提。
+
+### 7.6 暂停类玩法的规则
+
+- 只改暂停界面自己的状态，不推进主世界；
+- 输入自动进 `PauseFrameFunc`，不要另开一条“暂停输入”通道；
+- `Esc` 留给关闭子页/恢复游戏，跳跃/选择用别的键；
+- 暂停界面里的子页可以再冻结小游戏，但要管理层级；
+- 暂停小游戏不进入 `rep`，恢复时按需丢弃；
+- 不把暂停小游戏的状态写进主世界存档，除非明确需要。
+
+---
+
+## 八、不要用 `__gc` 管理游戏生命周期
+
+> 三条帧线是逻辑的轨道。  
+> `__gc` 是随机横穿轨道的第四者。  
+>
+> 你在 `__gc` 里改游戏状态，  
+> 就等于让一个不买票、不排队、不看红绿灯的乘客  
+> 去扳道岔。  
+>
+> 帧线架构再确定，也管不了翻墙的人。
+
+> ⚠️ **不要把 `__gc` 当游戏生命周期。**
+>
+> `__gc` 不走 `ExtFrameFunc` / `MainFrameFunc` / `PauseFrameFunc`，  
+> 也不保证 finalizer 顺序。  
+> 一旦在 `__gc` 里改游戏状态，三条帧线也救不回你的确定性。
+>
+> 这不是引擎不救，是它不在帧线协议内。
+
+### 8.1 为什么救不回来
+
+三条逻辑帧线保证的是：
+
+> 所有走帧线的状态变化，  
+> 按确定的帧、确定的钩子、确定的顺序发生。
+
+而 `__gc`：
+
+- 执行时机由 Lua GC 决定，不由游戏时间决定；
+- 可能在任意一次分配时触发；
+- 可能发生在某条帧线内部；
+- 可能发生在两条帧线之间；
+- 可能发生在暂停期间；
+- 可能发生在渲染阶段；
+- 不进入输入重放记录；
+- finalizer 之间没有顺序保证。
+
+所以：
+
+> 帧线负责确定性；  
+> `__gc` 负责在任意点插入一个未被记录的副作用。
+
+这不是帧线不够强，而是：
+
+> `__gc` 根本不在帧线协议内。
+
+### 8.2 允许用它做什么
+
+只允许做**没有可观察游戏副作用**的收尾，例如：
+
+```lua
+__gc = function()
+    -- 只释放纯 Lua 内存，不改世界、不写存档、不播放声音
+end
+```
+
+不要用它做：
+
+- 实体销毁；
+- 事件退订；
+- 定时器取消；
+- 资源释放；
+- 存档；
+- 掉落 / 音效 / UI 状态变化。
+
+这些都必须由显式游戏生命周期调用。
+
+### 8.3 相关规则
+
+在第 **十、帧线侧必须记住的规则** 中追加：
+
+> 7. 不要用 `__gc` 改游戏状态；它不在三条逻辑帧线的协议内。
+
+---
+
+## 九、最小骨架
+
+```lua
+function GameInit()
+    -- 资源、字体、输入绑定
+end
+
+function ExtFrameFunc(info)
+    -- HUD 动画、调试数据：暂停时也可以继续
+end
+
+function MainFrameFunc(info)
+    -- 世界逻辑
+end
+
+function PauseFrameFunc(info)
+    -- 暂停菜单逻辑
+end
+
+function MainRenderFunc(info)
+    -- 世界绘制
+end
+
+function PauseRenderFunc(info)
+    -- 暂停画面（必须画）
+end
+
+function ExtRenderFunc(info)
+    -- HUD / 调试绘制
+end
+```
+
+---
+
+## 十、帧线侧必须记住的规则
+
+1. **逻辑状态只在帧钩子里改，不在渲染钩子里改。**
+2. **绘制只在渲染钩子里做，不在帧钩子里做。**
+3. **Main 和 Pause 互斥，Ext 永远跑。**
+4. **Ext 只放叠加层，不要放世界逻辑。**
+5. **暂停帧必须自己画暂停画面。**
+6. **状态变更在帧末生效，不要在帧中途假设它已经变了。**
+7. **不要用 `__gc` 改游戏状态；它不在三条逻辑帧线的协议内。**
+8. **不要用 Ext / 墙钟 / 异步回调绕过暂停帧线去推进主世界仿真；meta 玩法只能通过显式、可管理的暂停/恢复请求碰暂停状态。**
+9. **rep 不炸不等于暂停正确；不要把“回放能跑完”当成 Ext 放世界逻辑的许可证。**
+
+时间侧的规则见 [时间与时序逻辑](/docs/learn/concepts/timing/time/)。
+
+---
+
+## 相关
+
+- [为什么暂停后世界不跑：暂停与恢复](/docs/learn/concepts/timing/pause/)
+- [查问题：帧号不动 / 暂停异常](/docs/reference/symptoms/#pause)
