@@ -1,13 +1,13 @@
 :root {
-  --ink: #0b0e0c;
-  --ink-soft: #111611;
-  --paper: #f1eee4;
-  --muted: #9aa49b;
-  --faint: #6c776e;
-  --line: rgba(241, 238, 228, 0.14);
-  --line-strong: rgba(241, 238, 228, 0.25);
-  --accent: #e5b567;
-  --accent-dim: rgba(229, 181, 103, 0.12);
+  --ink: #090f19;
+  --ink-soft: #0f1828;
+  --paper: #edf4ff;
+  --muted: #94a6c0;
+  --faint: #647891;
+  --line: rgba(213, 230, 255, 0.14);
+  --line-strong: rgba(213, 230, 255, 0.26);
+  --accent: #4f8cff;
+  --accent-dim: rgba(79, 140, 255, 0.14);
   --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
 }
 
@@ -21,8 +21,8 @@ body.landing-body {
   color: var(--paper);
   background-color: var(--ink);
   background-image:
-    linear-gradient(rgba(241, 238, 228, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(241, 238, 228, 0.035) 1px, transparent 1px);
+    linear-gradient(rgba(213, 230, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(213, 230, 255, 0.035) 1px, transparent 1px);
   background-size: 56px 56px;
   background-position: center top;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -35,8 +35,8 @@ body.landing-body::before {
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(circle at 72% 8%, rgba(229, 181, 103, 0.10), transparent 28rem),
-    linear-gradient(180deg, rgba(11, 14, 12, 0) 55%, var(--ink) 100%);
+    radial-gradient(circle at 72% 8%, rgba(79, 140, 255, 0.14), transparent 28rem),
+    linear-gradient(180deg, rgba(9, 15, 25, 0) 55%, var(--ink) 100%);
   content: "";
 }
 
@@ -200,17 +200,17 @@ body.landing-body::before {
 
 .action-primary[href],
 .action-primary[href]:visited {
-  color: #1a1409 !important;
+  color: #061225 !important;
   background: var(--accent);
 }
 
 .action-primary .action-label {
-  color: #1a1409;
+  color: #061225;
 }
 
 .action-primary[href]:hover {
-  color: #1a1409;
-  background: #f0c77d;
+  color: #061225;
+  background: #7aa8ff;
 }
 
 .action-quiet[href],
@@ -266,7 +266,7 @@ body.landing-body::before {
 .contract {
   position: relative;
   border: 1px solid var(--line-strong);
-  background: rgba(17, 22, 17, 0.88);
+  background: rgba(13, 21, 35, 0.88);
   box-shadow: 14px 14px 0 rgba(0, 0, 0, 0.24);
 }
 
@@ -342,7 +342,7 @@ body.landing-body::before {
 }
 
 .tok-fn {
-  color: #b7d3c0;
+  color: #a9c8ff;
 }
 
 .contract-foot {
