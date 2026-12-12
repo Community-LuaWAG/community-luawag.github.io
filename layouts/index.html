@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="{{ .Site.Language.Lang }}" dir="ltr" data-theme="{{ default "light" .Site.Params.BookTheme }}" data-layout="landing">
+<head>
+  {{ partial "docs/html-head" . }}
+</head>
+<body class="landing-body">
+  <div class="landing-shell">
+    <header class="landing-nav">
+      <a class="landing-brand" href="{{ "/" | relURL }}" aria-label="LuaWAG 首页">
+        <span class="landing-brand-mark" aria-hidden="true"></span>
+        <span class="landing-brand-name">LuaWAG</span>
+      </a>
+
+      <nav class="landing-nav-links" aria-label="主导航">
+        <a href="{{ "/docs/" | relURL }}">文档</a>
+        <a href="https://github.com/Community-LuaWAG/LuaWAG" target="_blank" rel="noreferrer">
+          GitHub <span class="landing-external" aria-hidden="true">↗</span>
+        </a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="landing-hero">
+        <p class="landing-kicker">LuaJIT · SDL3 · OpenGL 3.3</p>
+
+        <h1 class="landing-title">
+          <span class="landing-title-lua">Lua</span><span class="landing-title-wag">WAG</span>
+        </h1>
+
+        <p class="landing-lead">
+          一个使用 Lua 编写游戏逻辑的 2D 游戏引擎。
+          把世界更新、暂停和叠加层分开，让帧线有明确的边界。
+        </p>
+
+        <div class="landing-actions">
+          <a class="landing-button landing-button-primary" href="{{ "/docs/" | relURL }}">
+            开始阅读 <span aria-hidden="true">→</span>
+          </a>
+          <a class="landing-button landing-button-secondary"
+             href="https://github.com/Community-LuaWAG/LuaWAG"
+             target="_blank" rel="noreferrer">
+            查看源码
+          </a>
+        </div>
+
+        <div class="landing-meta" aria-label="引擎特性">
+          <span>Windows-first</span>
+          <span>LuaJIT</span>
+          <span>三条帧线</span>
+        </div>
+      </section>
+
+      <section class="landing-features" aria-label="核心特性">
+        <article class="landing-feature">
+          <div class="landing-feature-index">01</div>
+          <h2>Lua 驱动</h2>
+          <p>
+            游戏逻辑写在 Lua 里。LuaJIT 负责脚本执行，
+            引擎负责窗口、输入、绘制和生命周期。
+          </p>
+        </article>
+
+        <article class="landing-feature">
+          <div class="landing-feature-index">02</div>
+          <h2>三条帧线</h2>
+          <p>
+            Main 推进世界，Pause 处理暂停，
+            Ext 只做叠加层。暂停时世界不会继续走。
+          </p>
+        </article>
+
+        <article class="landing-feature">
+          <div class="landing-feature-index">03</div>
+          <h2>SDL3 + OpenGL 3.3</h2>
+          <p>
+            窗口、输入和音频走 SDL3，
+            渲染走 OpenGL 3.3，保持一条清楚的底层边界。
+          </p>
+        </article>
+      </section>
+    </main>
+
+    <footer class="landing-footer">
+      <span>Community-LuaWAG</span>
+      <span class="landing-footer-sep" aria-hidden="true">·</span>
+      <a href="https://github.com/Community-LuaWAG/LuaWAG" target="_blank" rel="noreferrer">GitHub</a>
+    </footer>
+  </div>
+</body>
+</html>
