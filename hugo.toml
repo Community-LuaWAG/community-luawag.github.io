@@ -13,7 +13,8 @@ enableRobotsTXT = true
   BookTheme = 'dark'
   BookToC = true
   BookSearch = true
-  BookSection = 'docs'
+  BookSection = '*'
+  BookBreadcrumbs = true
 
 [markup]
   [markup.goldmark]

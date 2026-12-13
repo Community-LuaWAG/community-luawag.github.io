@@ -1,0 +1,24 @@
+{{ if not .IsSection }}
+  {{ $prev := .PrevInSection }}
+  {{ $next := .NextInSection }}
+  {{ if or $prev $next }}
+  <div class="flex flex-wrap justify-between">
+    <span>
+      {{ with $prev }}
+      <a href="{{ .RelPermalink }}" class="flex align-center">
+        <svg class="book-icon" aria-hidden="true">{{ partial "docs/icon" "backward" }}</svg>
+        <span>{{ partial "docs/title" . }}</span>
+      </a>
+      {{ end }}
+    </span>
+    <span>
+      {{ with $next }}
+      <a href="{{ .RelPermalink }}" class="flex align-center">
+        <span>{{ partial "docs/title" . }}</span>
+        <svg class="book-icon" aria-hidden="true">{{ partial "docs/icon" "forward" }}</svg>
+      </a>
+      {{ end }}
+    </span>
+  </div>
+  {{ end }}
+{{ end }}
